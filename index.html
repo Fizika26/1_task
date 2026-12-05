@@ -105,7 +105,7 @@
     gap:8px;
     flex-wrap:wrap;
   }
-  .reset-btn, .next-btn{
+  .reset-btn, .next-btn, .exam-btn{
     background:none;
     border:1px solid var(--line);
     color: var(--muted);
@@ -125,6 +125,83 @@
     border-color: var(--line);
     color: var(--muted);
     background:none;
+  }
+  .exam-btn{
+    border-color: var(--letter-bg);
+    color: var(--letter-bg);
+    font-weight:600;
+  }
+  .exam-btn:hover{ background: var(--letter-bg); color:#fff; }
+  .exam-btn.active{
+    background: var(--letter-bg);
+    color:#fff;
+  }
+
+  .exam-bar{
+    max-width: 760px;
+    margin: 0 auto;
+    padding: 12px 16px;
+    font-family: "Helvetica Neue", Arial, sans-serif;
+    display:none;
+    gap: 10px;
+    flex-wrap:wrap;
+    align-items:center;
+    justify-content:space-between;
+    background: #2f3138;
+    color: #f4f1ea;
+    border-radius: 10px;
+    margin-top: 12px;
+  }
+  .exam-bar.show{ display:flex; }
+  .exam-bar .exam-title{
+    font-weight:700;
+    font-size:14px;
+  }
+  .exam-bar .exam-stats{
+    font-size:13px;
+    color:#cfcbc0;
+  }
+  .exam-bar .exam-stats b{ color:#fff; }
+  .exam-bar-actions{
+    display:flex;
+    gap:8px;
+  }
+  .exam-bar-actions button{
+    font-family: inherit;
+    font-size:12px;
+    padding:6px 12px;
+    border-radius:18px;
+    border:1px solid rgba(255,255,255,0.4);
+    background:none;
+    color:#f4f1ea;
+    cursor:pointer;
+  }
+  .exam-bar-actions button:hover{ background: rgba(255,255,255,0.15); }
+
+  .exam-result{
+    max-width: 760px;
+    margin: 12px auto 0;
+    padding: 18px 20px;
+    font-family: "Helvetica Neue", Arial, sans-serif;
+    background: var(--paper);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    display:none;
+    text-align:center;
+  }
+  .exam-result.show{ display:block; }
+  .exam-result .exam-result-score{
+    font-size: 28px;
+    font-weight:700;
+    color: var(--accent-dark);
+    margin-bottom:6px;
+  }
+  .exam-result .exam-result-actions{
+    display:flex;
+    gap:10px;
+    justify-content:center;
+    margin-top: 14px;
+    flex-wrap:wrap;
   }
 
   main{
@@ -410,12 +487,33 @@
     <div class="progress-bar-track"><div class="progress-bar-fill" id="progressFill"></div></div>
   </div>
   <div class="toolbar-actions">
+    <button class="exam-btn" id="examToggle">🎓 Режим экзамена</button>
     <button class="next-btn" id="nextUnsolved">Следующее нерешённое →</button>
     <button class="reset-btn" id="resetAll">Сбросить всё</button>
   </div>
 </div>
 
-<div class="filterbar">
+<div class="exam-bar" id="examBar">
+  <div>
+    <div class="exam-title">Режим экзамена · 5 заданий</div>
+    <div class="exam-stats">Решено: <b id="examSolved">0</b> из 5 · ⭐ <b id="examStars">0</b> из 10</div>
+  </div>
+  <div class="exam-bar-actions">
+    <button id="examNewSet">Другие 5 заданий</button>
+    <button id="examExit">Выйти</button>
+  </div>
+</div>
+
+<div class="exam-result" id="examResult">
+  <div class="exam-result-score" id="examResultScore"></div>
+  <div id="examResultText"></div>
+  <div class="exam-result-actions">
+    <button class="act btn-check" id="examRetryBtn">Пройти ещё раз (новые 5)</button>
+    <button class="act btn-explain show" id="examBackBtn">Вернуться к полному списку</button>
+  </div>
+</div>
+
+<div class="filterbar" id="filterBar">
   <input type="text" id="searchBox" placeholder="Поиск по номеру или слову (например «электризация»)…">
   <select id="jumpBox">
     <option value="">Перейти к №…</option>
@@ -442,6 +540,21 @@ const TASKS = [{"num": "1.1", "code": "104889", "left": ["физическая �
   const resetAllBtn = document.getElementById("resetAll");
   const nextUnsolvedBtn = document.getElementById("nextUnsolved");
   const jumpBox = document.getElementById("jumpBox");
+  const filterBar = document.getElementById("filterBar");
+  const examToggle = document.getElementById("examToggle");
+  const examBar = document.getElementById("examBar");
+  const examSolvedEl = document.getElementById("examSolved");
+  const examStarsEl = document.getElementById("examStars");
+  const examNewSetBtn = document.getElementById("examNewSet");
+  const examExitBtn = document.getElementById("examExit");
+  const examResult = document.getElementById("examResult");
+  const examResultScore = document.getElementById("examResultScore");
+  const examResultText = document.getElementById("examResultText");
+  const examRetryBtn = document.getElementById("examRetryBtn");
+  const examBackBtn = document.getElementById("examBackBtn");
+
+  let examActive = false;
+  let examIndices = [];
 
   const STORAGE_KEY = "oge_fizika_zadanie1_progress_v1";
 
@@ -493,6 +606,7 @@ const TASKS = [{"num": "1.1", "code": "104889", "left": ["физическая �
     starsCountEl.textContent = totalStars();
     const pct = TASKS.length ? Math.round((solved.size / TASKS.length) * 100) : 0;
     progressFillEl.style.width = pct + "%";
+    if (examActive) examUpdateBar();
   }
 
   function buildTask(task, index) {
@@ -762,19 +876,115 @@ const TASKS = [{"num": "1.1", "code": "104889", "left": ["физическая �
   });
 
   nextUnsolvedBtn.addEventListener("click", () => {
-    const idx = taskEls.findIndex((el, i) => !solved.has(i));
-    if (idx === -1) {
+    const pool = examActive ? examIndices : taskEls.map((_, i) => i);
+    const idx = pool.find((i) => !solved.has(i));
+    if (idx === undefined) {
       nextUnsolvedBtn.disabled = true;
       nextUnsolvedBtn.textContent = "Все задачи решены 🎉";
       return;
     }
-    searchBox.value = "";
-    taskEls.forEach((t) => t.classList.remove("hidden"));
+    if (!examActive) {
+      searchBox.value = "";
+      taskEls.forEach((t) => t.classList.remove("hidden"));
+    }
     const el = taskEls[idx];
     el.scrollIntoView({ behavior: "smooth", block: "center" });
     el.classList.remove("flash");
     void el.offsetWidth;
     el.classList.add("flash");
+  });
+
+  // --- Exam mode ---
+  function shuffledIndices(n, count) {
+    const arr = Array.from({ length: n }, (_, i) => i);
+    for (let i = arr.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [arr[i], arr[j]] = [arr[j], arr[i]];
+    }
+    return arr.slice(0, count);
+  }
+
+  function examUpdateBar() {
+    const solvedCount = examIndices.filter((i) => solved.has(i)).length;
+    let stars = 0;
+    examIndices.forEach((i) => { stars += earnedStarsByIndex[i] || 0; });
+    examSolvedEl.textContent = solvedCount;
+    examStarsEl.textContent = stars;
+    if (solvedCount === examIndices.length && examIndices.length > 0) {
+      showExamResult(stars);
+    }
+  }
+
+  function showExamResult(stars) {
+    const max = examIndices.length * 2;
+    examResultScore.textContent = stars + " из " + max + " ⭐";
+    let msg;
+    if (stars === max) msg = "Отличный результат! Все задания решены без единой ошибки.";
+    else if (stars >= max * 0.7) msg = "Хороший результат. Посмотрите пояснения к задачам с ошибками.";
+    else msg = "Стоит повторить теорию — посмотрите пояснения и попробуйте ещё раз.";
+    examResultText.textContent = msg;
+    examResult.classList.add("show");
+  }
+
+  function startExam(reuseBar) {
+    examActive = true;
+    examIndices = shuffledIndices(TASKS.length, Math.min(5, TASKS.length));
+    examIndices.forEach((i) => {
+      taskEls[i]._reset();
+      clearPersistedTask(i);
+    });
+    nextUnsolvedBtn.disabled = false;
+    nextUnsolvedBtn.textContent = "Следующее нерешённое →";
+    updateProgress();
+
+    searchBox.value = "";
+    taskEls.forEach((el, i) => {
+      el.classList.toggle("hidden", !examIndices.includes(i));
+    });
+
+    filterBar.style.display = "none";
+    examBar.classList.add("show");
+    examResult.classList.remove("show");
+    examToggle.classList.add("active");
+    examToggle.textContent = "🎓 Экзамен идёт";
+    examUpdateBar();
+
+    const first = document.getElementById("taskList");
+    first.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  function exitExam() {
+    examActive = false;
+    filterBar.style.display = "";
+    examBar.classList.remove("show");
+    examResult.classList.remove("show");
+    examToggle.classList.remove("active");
+    examToggle.textContent = "🎓 Режим экзамена";
+    taskEls.forEach((el) => el.classList.remove("hidden"));
+    nextUnsolvedBtn.disabled = false;
+    nextUnsolvedBtn.textContent = "Следующее нерешённое →";
+  }
+
+  examToggle.addEventListener("click", () => {
+    if (examActive) {
+      exitExam();
+      return;
+    }
+    if (!confirm("Начать экзамен из 5 случайных заданий? Ответы по ним будут сброшены для честной попытки.")) {
+      return;
+    }
+    startExam();
+  });
+
+  examNewSetBtn.addEventListener("click", () => {
+    if (!confirm("Выбрать новые 5 случайных заданий? Текущий прогресс экзамена будет сброшен.")) return;
+    startExam();
+  });
+
+  examExitBtn.addEventListener("click", exitExam);
+  examBackBtn.addEventListener("click", exitExam);
+  examRetryBtn.addEventListener("click", () => {
+    startExam();
   });
 })();
 
