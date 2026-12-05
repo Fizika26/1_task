@@ -51,21 +51,61 @@
   }
   .toolbar{
     max-width: 760px;
-    margin: 18px auto 0;
-    padding: 0 16px;
+    margin: 14px auto 0;
+    padding: 10px 16px;
     display:flex;
     gap:10px;
     flex-wrap:wrap;
     align-items:center;
     justify-content:space-between;
     font-family: "Helvetica Neue", Arial, sans-serif;
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    background: var(--bg);
   }
-  .progress{
+  .toolbar::after{
+    content:"";
+    position:absolute;
+    left:0; right:0; bottom:0;
+    height:1px;
+    background: var(--line);
+  }
+  .progress-wrap{
+    display:flex;
+    flex-direction:column;
+    gap:5px;
+    flex: 1 1 220px;
+    min-width: 180px;
+  }
+  .progress-line{
+    display:flex;
+    gap:12px;
     font-size:13px;
     color: var(--muted);
+    flex-wrap:wrap;
   }
-  .progress b{ color:var(--ink); }
-  .reset-btn{
+  .progress-line b{ color:var(--ink); }
+  .progress-line .stars-total{ color:#b8860b; font-weight:600; }
+  .progress-bar-track{
+    height: 6px;
+    border-radius: 4px;
+    background: var(--line);
+    overflow:hidden;
+  }
+  .progress-bar-fill{
+    height:100%;
+    background: var(--accent);
+    border-radius: 4px;
+    width:0%;
+    transition: width 0.25s ease;
+  }
+  .toolbar-actions{
+    display:flex;
+    gap:8px;
+    flex-wrap:wrap;
+  }
+  .reset-btn, .next-btn{
     background:none;
     border:1px solid var(--line);
     color: var(--muted);
@@ -74,8 +114,18 @@
     font-size:12px;
     cursor:pointer;
     font-family: inherit;
+    white-space:nowrap;
   }
   .reset-btn:hover{ border-color: var(--accent); color: var(--accent); }
+  .next-btn{ border-color: var(--accent); color: var(--accent); }
+  .next-btn:hover{ background: var(--accent); color:#fff; }
+  .next-btn:disabled{
+    opacity:0.4;
+    cursor:default;
+    border-color: var(--line);
+    color: var(--muted);
+    background:none;
+  }
 
   main{
     max-width: 760px;
@@ -303,9 +353,11 @@
     margin: 14px auto 0;
     padding: 0 16px;
     font-family: "Helvetica Neue", Arial, sans-serif;
+    display:flex;
+    gap:10px;
   }
-  .filterbar input{
-    width:100%;
+  .filterbar input[type="text"]{
+    flex:1;
     padding: 10px 14px;
     border-radius: 22px;
     border: 1px solid var(--line);
@@ -313,7 +365,33 @@
     font-family: inherit;
     background: #fff;
   }
+  .filterbar select{
+    flex: none;
+    padding: 10px 12px;
+    border-radius: 22px;
+    border: 1px solid var(--line);
+    font-size: 13px;
+    font-family: inherit;
+    background: #fff;
+    color: var(--muted);
+    max-width: 150px;
+  }
   .task.hidden{ display:none; }
+  .task.flash{
+    animation: flashHighlight 1.4s ease;
+  }
+  @keyframes flashHighlight{
+    0%{ box-shadow: 0 0 0 3px var(--accent); }
+    100%{ box-shadow: 0 1px 2px rgba(0,0,0,0.03); }
+  }
+  .task-solved-badge{
+    font-size:12px;
+    font-family: "Helvetica Neue", Arial, sans-serif;
+    font-weight:600;
+    color:#b8860b;
+    display:none;
+  }
+  .task-solved-badge.show{ display:inline; }
 </style>
 </head>
 <body>
@@ -323,13 +401,25 @@
   <p>Физические понятия, величины, явления и приборы · 62 задачи</p>
 </header>
 
-<div class="filterbar">
-  <input type="text" id="searchBox" placeholder="Поиск по номеру или слову (например «электризация»)…">
+<div class="toolbar">
+  <div class="progress-wrap">
+    <div class="progress-line">
+      <span>Решено: <b id="solvedCount">0</b> из <b id="totalCount">62</b></span>
+      <span class="stars-total">⭐ <b id="starsCount">0</b> из <b id="starsMax">124</b></span>
+    </div>
+    <div class="progress-bar-track"><div class="progress-bar-fill" id="progressFill"></div></div>
+  </div>
+  <div class="toolbar-actions">
+    <button class="next-btn" id="nextUnsolved">Следующее нерешённое →</button>
+    <button class="reset-btn" id="resetAll">Сбросить всё</button>
+  </div>
 </div>
 
-<div class="toolbar">
-  <div class="progress">Решено: <b id="solvedCount">0</b> из <b id="totalCount">62</b></div>
-  <button class="reset-btn" id="resetAll">Сбросить все ответы</button>
+<div class="filterbar">
+  <input type="text" id="searchBox" placeholder="Поиск по номеру или слову (например «электризация»)…">
+  <select id="jumpBox">
+    <option value="">Перейти к №…</option>
+  </select>
 </div>
 
 <main id="taskList"></main>
@@ -345,20 +435,70 @@ const TASKS = [{"num": "1.1", "code": "104889", "left": ["физическая �
   const listEl = document.getElementById("taskList");
   const solvedCountEl = document.getElementById("solvedCount");
   const totalCountEl = document.getElementById("totalCount");
+  const starsCountEl = document.getElementById("starsCount");
+  const starsMaxEl = document.getElementById("starsMax");
+  const progressFillEl = document.getElementById("progressFill");
   const searchBox = document.getElementById("searchBox");
   const resetAllBtn = document.getElementById("resetAll");
+  const nextUnsolvedBtn = document.getElementById("nextUnsolved");
+  const jumpBox = document.getElementById("jumpBox");
+
+  const STORAGE_KEY = "oge_fizika_zadanie1_progress_v1";
 
   totalCountEl.textContent = TASKS.length;
+  starsMaxEl.textContent = TASKS.length * 2;
 
   const solved = new Set();
+  const earnedStarsByIndex = {};
+
+  function loadState() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      return raw ? JSON.parse(raw) : {};
+    } catch (e) {
+      return {};
+    }
+  }
+
+  function saveState(state) {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    } catch (e) {
+      /* ignore quota / privacy-mode errors */
+    }
+  }
+
+  const savedState = loadState();
+
+  function persistTask(index, data) {
+    const state = loadState();
+    state[index] = data;
+    saveState(state);
+  }
+
+  function clearPersistedTask(index) {
+    const state = loadState();
+    delete state[index];
+    saveState(state);
+  }
+
+  function totalStars() {
+    let sum = 0;
+    for (const k in earnedStarsByIndex) sum += earnedStarsByIndex[k];
+    return sum;
+  }
 
   function updateProgress() {
     solvedCountEl.textContent = solved.size;
+    starsCountEl.textContent = totalStars();
+    const pct = TASKS.length ? Math.round((solved.size / TASKS.length) * 100) : 0;
+    progressFillEl.style.width = pct + "%";
   }
 
   function buildTask(task, index) {
     const wrap = document.createElement("section");
     wrap.className = "task";
+    wrap.id = "task-" + task.num;
     wrap.dataset.search = (
       "задача " + task.num + " " + task.code + " " +
       task.left.join(" ") + " " + task.right.join(" ")
@@ -369,6 +509,7 @@ const TASKS = [{"num": "1.1", "code": "104889", "left": ["физическая �
     head.className = "task-head";
     head.innerHTML =
       '<span class="task-num">Задача ' + task.num + '</span>' +
+      '<span class="task-solved-badge" id="badge-' + index + '"></span>' +
       '<span class="task-code">#' + task.code + " · Банк ФИПИ" + '</span>';
     wrap.appendChild(head);
 
@@ -477,24 +618,16 @@ const TASKS = [{"num": "1.1", "code": "104889", "left": ["физическая �
     explanation.innerHTML = expHtml;
     wrap.appendChild(explanation);
 
-    checkBtn.addEventListener("click", () => {
-      let allFilled = selects.every((s) => s.value !== "");
-      if (!allFilled) {
-        result.className = "result bad";
-        result.textContent = "Заполните все поля ответа перед проверкой.";
-        return;
-      }
-      let allCorrect = true;
-      let mistakes = 0;
+    const badge = head.querySelector("#badge-" + index);
+
+    function applyResult(mistakes, values) {
+      const allCorrect = mistakes === 0;
       selects.forEach((s, i) => {
+        s.value = values[i];
         const isCorrect = parseInt(s.value, 10) === task.ans[i];
         s.classList.remove("correct-mark", "wrong-mark");
         s.classList.add(isCorrect ? "correct-mark" : "wrong-mark");
         s.disabled = true;
-        if (!isCorrect) {
-          allCorrect = false;
-          mistakes++;
-        }
       });
       checkBtn.disabled = true;
       explainBtn.classList.add("show");
@@ -511,11 +644,32 @@ const TASKS = [{"num": "1.1", "code": "104889", "left": ["физическая �
         st.classList.toggle("filled", filled);
       });
       stars.dataset.earned = earnedStars;
+      earnedStarsByIndex[index] = earnedStars;
+
+      badge.textContent = earnedStars === 2 ? "★★ решено" : earnedStars === 1 ? "★ решено" : "✗ есть ошибки";
+      badge.classList.add("show");
 
       if (!solved.has(index)) {
         solved.add(index);
-        updateProgress();
       }
+    }
+
+    checkBtn.addEventListener("click", () => {
+      let allFilled = selects.every((s) => s.value !== "");
+      if (!allFilled) {
+        result.className = "result bad";
+        result.textContent = "Заполните все поля ответа перед проверкой.";
+        return;
+      }
+      let mistakes = 0;
+      const values = selects.map((s, i) => {
+        const v = parseInt(s.value, 10);
+        if (v !== task.ans[i]) mistakes++;
+        return s.value;
+      });
+      applyResult(mistakes, values);
+      persistTask(index, { values: values, mistakes: mistakes });
+      updateProgress();
     });
 
     explainBtn.addEventListener("click", () => {
@@ -527,6 +681,7 @@ const TASKS = [{"num": "1.1", "code": "104889", "left": ["физическая �
 
     retryBtn.addEventListener("click", () => {
       wrap._reset();
+      clearPersistedTask(index);
       updateProgress();
       wrap.scrollIntoView({ behavior: "smooth", block: "center" });
     });
@@ -547,8 +702,20 @@ const TASKS = [{"num": "1.1", "code": "104889", "left": ["физическая �
       stars.classList.remove("show");
       stars.querySelectorAll(".star").forEach((st) => st.classList.remove("filled"));
       delete stars.dataset.earned;
+      badge.classList.remove("show");
+      badge.textContent = "";
+      delete earnedStarsByIndex[index];
       solved.delete(index);
     };
+
+    wrap._restore = function (data) {
+      applyResult(data.mistakes, data.values);
+    };
+
+    // Restore previously saved answer, if any
+    if (savedState[index]) {
+      wrap._restore(savedState[index]);
+    }
 
     return wrap;
   }
@@ -558,11 +725,18 @@ const TASKS = [{"num": "1.1", "code": "104889", "left": ["физическая �
     const el = buildTask(task, i);
     listEl.appendChild(el);
     taskEls.push(el);
+
+    const opt = document.createElement("option");
+    opt.value = i;
+    opt.textContent = "Задача " + task.num;
+    jumpBox.appendChild(opt);
   });
   updateProgress();
 
   resetAllBtn.addEventListener("click", () => {
+    if (!confirm("Сбросить все ответы и прогресс? Это действие нельзя отменить.")) return;
     taskEls.forEach((el) => el._reset());
+    try { localStorage.removeItem(STORAGE_KEY); } catch (e) {}
     updateProgress();
   });
 
@@ -571,6 +745,36 @@ const TASKS = [{"num": "1.1", "code": "104889", "left": ["физическая �
     taskEls.forEach((el) => {
       el.classList.toggle("hidden", q !== "" && !el.dataset.search.includes(q));
     });
+  });
+
+  jumpBox.addEventListener("change", () => {
+    const i = jumpBox.value;
+    if (i === "") return;
+    const el = taskEls[parseInt(i, 10)];
+    el.classList.remove("hidden");
+    searchBox.value = "";
+    taskEls.forEach((t) => t.classList.remove("hidden"));
+    el.scrollIntoView({ behavior: "smooth", block: "center" });
+    el.classList.remove("flash");
+    void el.offsetWidth; // restart animation
+    el.classList.add("flash");
+    jumpBox.value = "";
+  });
+
+  nextUnsolvedBtn.addEventListener("click", () => {
+    const idx = taskEls.findIndex((el, i) => !solved.has(i));
+    if (idx === -1) {
+      nextUnsolvedBtn.disabled = true;
+      nextUnsolvedBtn.textContent = "Все задачи решены 🎉";
+      return;
+    }
+    searchBox.value = "";
+    taskEls.forEach((t) => t.classList.remove("hidden"));
+    const el = taskEls[idx];
+    el.scrollIntoView({ behavior: "smooth", block: "center" });
+    el.classList.remove("flash");
+    void el.offsetWidth;
+    el.classList.add("flash");
   });
 })();
 
