@@ -294,35 +294,69 @@
   }
 
   .answer-block{
-    display:grid;
-    grid-template-columns: repeat(3, 1fr);
+    display:flex;
+    flex-direction:column;
     gap: 10px;
     margin-bottom: 14px;
   }
   .answer-item{
     display:flex;
     align-items:center;
-    gap:8px;
+    gap:10px;
     background: #faf8f3;
     border: 1px solid var(--line);
     border-radius: 8px;
-    padding: 8px 10px;
+    padding: 10px 12px;
+    flex-wrap:wrap;
   }
   .answer-item .letter-badge{
     flex:none;
   }
-  .answer-item select{
-    flex:1;
-    font-family: "Helvetica Neue", Arial, sans-serif;
-    font-size: 14px;
-    padding: 5px 6px;
-    border-radius: 6px;
-    border: 1px solid var(--line);
-    background: #fff;
-    color: var(--ink);
+  .answer-item .pick-group{
+    display:flex;
+    gap:7px;
+    flex-wrap:wrap;
   }
-  .answer-item select:disabled{
-    opacity: 0.85;
+  .pick-btn{
+    flex:none;
+    width:34px;
+    height:34px;
+    border-radius:50%;
+    border: 1.5px solid var(--line);
+    background:#fff;
+    color: var(--ink);
+    font-family: "Helvetica Neue", Arial, sans-serif;
+    font-size:14px;
+    font-weight:600;
+    cursor:pointer;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    transition: transform 0.05s ease, background 0.1s ease, border-color 0.1s ease;
+  }
+  .pick-btn:active{ transform: scale(0.92); }
+  .pick-btn.selected{
+    background: var(--letter-bg);
+    border-color: var(--letter-bg);
+    color: #fff;
+  }
+  .pick-btn:disabled{ cursor:default; }
+  .pick-btn:disabled:not(.selected):not(.correct-mark):not(.wrong-mark):not(.reveal-correct){
+    opacity:0.4;
+  }
+  .pick-btn.correct-mark{
+    background: var(--good);
+    border-color: var(--good);
+    color:#fff;
+  }
+  .pick-btn.wrong-mark{
+    background: var(--bad);
+    border-color: var(--bad);
+    color:#fff;
+  }
+  .pick-btn.reveal-correct{
+    border-color: var(--good);
+    box-shadow: 0 0 0 2px var(--good-bg);
   }
 
   .actions{
@@ -662,31 +696,36 @@ const TASKS = [{"num": "1.1", "code": "104889", "left": ["физическая �
 
     wrap.appendChild(columns);
 
-    // Answer selectors
+    // Answer rows: tap-to-pick number buttons instead of a native <select>
     const answerBlock = document.createElement("div");
     answerBlock.className = "answer-block";
-    const selects = [];
+    const rows = [];
     task.left.forEach((text, i) => {
       const item = document.createElement("div");
       item.className = "answer-item";
       const badge = document.createElement("span");
       badge.className = "letter-badge";
       badge.textContent = letters[i];
-      const select = document.createElement("select");
-      const emptyOpt = document.createElement("option");
-      emptyOpt.value = "";
-      emptyOpt.textContent = "—";
-      select.appendChild(emptyOpt);
+      const pickGroup = document.createElement("div");
+      pickGroup.className = "pick-group";
+      const row = { value: null, buttons: [] };
       task.right.forEach((_, ri) => {
-        const opt = document.createElement("option");
-        opt.value = ri + 1;
-        opt.textContent = ri + 1;
-        select.appendChild(opt);
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "pick-btn";
+        btn.textContent = ri + 1;
+        btn.addEventListener("click", () => {
+          if (btn.disabled) return;
+          row.value = ri + 1;
+          row.buttons.forEach((b) => b.classList.toggle("selected", b === btn));
+        });
+        pickGroup.appendChild(btn);
+        row.buttons.push(btn);
       });
       item.appendChild(badge);
-      item.appendChild(select);
+      item.appendChild(pickGroup);
       answerBlock.appendChild(item);
-      selects.push(select);
+      rows.push(row);
     });
     wrap.appendChild(answerBlock);
 
@@ -734,14 +773,22 @@ const TASKS = [{"num": "1.1", "code": "104889", "left": ["физическая �
 
     const badge = head.querySelector("#badge-" + index);
 
-    function applyResult(mistakes, values) {
+    function applyResult(mistakes, rawValues) {
+      const values = rawValues.map((v) => parseInt(v, 10));
       const allCorrect = mistakes === 0;
-      selects.forEach((s, i) => {
-        s.value = values[i];
-        const isCorrect = parseInt(s.value, 10) === task.ans[i];
-        s.classList.remove("correct-mark", "wrong-mark");
-        s.classList.add(isCorrect ? "correct-mark" : "wrong-mark");
-        s.disabled = true;
+      rows.forEach((row, i) => {
+        row.value = values[i];
+        const isCorrect = values[i] === task.ans[i];
+        row.buttons.forEach((b, bi) => {
+          b.classList.remove("selected", "correct-mark", "wrong-mark", "reveal-correct");
+          if (bi + 1 === values[i]) {
+            b.classList.add(isCorrect ? "correct-mark" : "wrong-mark");
+          }
+          if (!isCorrect && bi + 1 === task.ans[i]) {
+            b.classList.add("reveal-correct");
+          }
+          b.disabled = true;
+        });
       });
       checkBtn.disabled = true;
       explainBtn.classList.add("show");
@@ -769,17 +816,16 @@ const TASKS = [{"num": "1.1", "code": "104889", "left": ["физическая �
     }
 
     checkBtn.addEventListener("click", () => {
-      let allFilled = selects.every((s) => s.value !== "");
+      let allFilled = rows.every((row) => row.value !== null);
       if (!allFilled) {
         result.className = "result bad";
-        result.textContent = "Заполните все поля ответа перед проверкой.";
+        result.textContent = "Выберите ответ для каждой позиции перед проверкой.";
         return;
       }
       let mistakes = 0;
-      const values = selects.map((s, i) => {
-        const v = parseInt(s.value, 10);
-        if (v !== task.ans[i]) mistakes++;
-        return s.value;
+      const values = rows.map((row, i) => {
+        if (row.value !== task.ans[i]) mistakes++;
+        return row.value;
       });
       applyResult(mistakes, values);
       persistTask(index, { values: values, mistakes: mistakes });
@@ -801,10 +847,12 @@ const TASKS = [{"num": "1.1", "code": "104889", "left": ["физическая �
     });
 
     wrap._reset = function () {
-      selects.forEach((s) => {
-        s.value = "";
-        s.disabled = false;
-        s.classList.remove("correct-mark", "wrong-mark");
+      rows.forEach((row) => {
+        row.value = null;
+        row.buttons.forEach((b) => {
+          b.disabled = false;
+          b.classList.remove("selected", "correct-mark", "wrong-mark", "reveal-correct");
+        });
       });
       checkBtn.disabled = false;
       explainBtn.classList.remove("show");
