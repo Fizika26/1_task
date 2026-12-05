@@ -49,22 +49,14 @@
     letter-spacing:0.4px;
     text-transform:uppercase;
   }
-  .toolbar{
-    max-width: 760px;
-    margin: 14px auto 0;
-    padding: 10px 16px;
-    display:flex;
-    gap:10px;
-    flex-wrap:wrap;
-    align-items:center;
-    justify-content:space-between;
-    font-family: "Helvetica Neue", Arial, sans-serif;
+  .sticky-progress{
     position: sticky;
     top: 0;
     z-index: 20;
     background: var(--bg);
+    padding: 10px 16px 8px;
   }
-  .toolbar::after{
+  .sticky-progress::after{
     content:"";
     position:absolute;
     left:0; right:0; bottom:0;
@@ -72,11 +64,22 @@
     background: var(--line);
   }
   .progress-wrap{
+    max-width: 728px;
+    margin: 0 auto;
     display:flex;
     flex-direction:column;
     gap:5px;
-    flex: 1 1 220px;
-    min-width: 180px;
+  }
+  .toolbar{
+    max-width: 760px;
+    margin: 0 auto;
+    padding: 12px 16px 0;
+    display:flex;
+    gap:10px;
+    flex-wrap:wrap;
+    align-items:center;
+    justify-content:flex-end;
+    font-family: "Helvetica Neue", Arial, sans-serif;
   }
   .progress-line{
     display:flex;
@@ -512,7 +515,7 @@
   <p>Физические понятия, величины, явления и приборы · 62 задачи</p>
 </header>
 
-<div class="toolbar">
+<div class="sticky-progress">
   <div class="progress-wrap">
     <div class="progress-line">
       <span>Решено: <b id="solvedCount">0</b> из <b id="totalCount">62</b></span>
@@ -520,6 +523,9 @@
     </div>
     <div class="progress-bar-track"><div class="progress-bar-fill" id="progressFill"></div></div>
   </div>
+</div>
+
+<div class="toolbar">
   <div class="toolbar-actions">
     <button class="exam-btn" id="examToggle">🎓 Режим экзамена</button>
     <button class="next-btn" id="nextUnsolved">Следующее нерешённое →</button>
